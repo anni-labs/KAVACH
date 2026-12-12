@@ -1,0 +1,14 @@
+{
+  "protectedUser": {
+    "name": "Meera Sharma (Mother)",
+    "preferredLang": "hi",
+    "paymentFreezeActive": false
+  },
+  "guardian": {
+    "name": "Aarav Sharma (Son)",
+    "relation": "Primary Family Guardian",
+    "channel": "Local demo only",
+    "autoFreezeThreshold": 75
+  },
+  "alerts": []
+}
