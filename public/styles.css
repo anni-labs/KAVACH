@@ -2065,6 +2065,15 @@ html.has-gsap .magnetic-btn {
   }
 }
 
+@media (pointer: coarse) {
+  #fluid-ink-canvas {
+    display: none;
+  }
+  #hero-3d-canvas {
+    touch-action: pan-y;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
