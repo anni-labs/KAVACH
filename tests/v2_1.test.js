@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { loadEnvFile } from '../config/loadEnv.js';
 import { redactSensitiveData } from '../db/privacy.js';
 import { interpretClassificationOutputs, classifyAudioDeepfake, getAudioModelStatus } from '../engine/audioDeepfakeModel.js';
-import { runReceiptOcr } from '../engine/ocrInspector.js';
+import { runReceiptOcr, getOcrCapabilities } from '../engine/ocrInspector.js';
 import { inspectPaymentReceipt } from '../engine/deepfakeInspector.js';
 import { createStore } from '../db/sqliteStore.js';
 import { createAppServer } from '../server.js';
@@ -88,7 +88,9 @@ test('Audio classifier interprets valid/missing/low-margin outputs honestly and 
   }
 });
 
-test('Multi-fixture OCR extracts watermarked valid/failed receipts and degrades safely on blurry/rotated fixtures', async () => {
+const ocrCaps = await getOcrCapabilities();
+
+test('Multi-fixture OCR extracts watermarked valid/failed receipts and degrades safely on blurry/rotated fixtures', { skip: !ocrCaps.available }, async () => {
   const validPng = await fs.readFile(path.join(fixturesDir, 'receipt-valid.png'));
   const validRes = await runReceiptOcr(validPng, '.png');
   assert.equal(validRes.ocrStatus, 'read');
@@ -136,15 +138,22 @@ test('Cross-session Family Guardian pairing enforces consent, single-use codes, 
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
   async function makeClient(username) {
-    const h = await fetch(`${baseUrl}/api/health`);
+    const h = await fetch(`${baseUrl}/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: '{}'
+    });
     let cookie = (h.headers.get('set-cookie') || '').split(';')[0];
+    let csrf = (await h.json()).csrfToken;
     const req = async (route, body, headers = {}) => {
+      const method = body === undefined ? 'GET' : 'POST';
       const res = await fetch(`${baseUrl}${route}`, {
-        method: body === undefined ? 'GET' : 'POST',
+        method,
         headers: {
           'Content-Type': 'application/json',
           Cookie: cookie,
           Origin: baseUrl,
+          ...(method !== 'GET' && csrf ? { 'X-CSRF-Token': csrf } : {}),
           ...headers
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) })
@@ -152,7 +161,9 @@ test('Cross-session Family Guardian pairing enforces consent, single-use codes, 
       const setC = res.headers.get('set-cookie');
       if (setC) cookie = setC.split(';')[0];
       const text = await res.text();
-      return { status: res.status, headers: res.headers, data: text ? JSON.parse(text) : {} };
+      const data = text ? JSON.parse(text) : {};
+      if (data.csrfToken) csrf = data.csrfToken;
+      return { status: res.status, headers: res.headers, data };
     };
     if (username) {
       const reg = await req('/api/auth/register', { username, displayName: username, password: 'Password123!' });

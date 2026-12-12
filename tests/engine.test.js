@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { analyzeMessage } from '../engine/scamAnalyzer.js';
+import { LOW_RISK_VERDICT } from '../engine/riskPipeline.js';
 import { checkUpiPayment } from '../engine/upiGuard.js';
 import { inspectVoiceDeepfake, inspectPaymentReceipt } from '../engine/deepfakeInspector.js';
 import { evaluateGymMove } from '../engine/fraudGym.js';
@@ -31,15 +32,15 @@ test('analyzeMessage flags Marathi electricity + AnyDesk scam', () => {
     radarSeed
   );
   assert.ok(res.riskScore >= 45);
-  assert.notEqual(res.verdict, 'SAFE');
+  assert.notEqual(res.verdict, LOW_RISK_VERDICT);
 });
 
-test('analyzeMessage treats legitimate official bank alert as SAFE', () => {
+test('analyzeMessage treats legitimate official bank alert as low risk', () => {
   const res = analyzeMessage(
     'HDFC Bank: INR 1,250 debited at BigBasket. HDFC Bank NEVER asks for OTP.',
     radarSeed
   );
-  assert.equal(res.verdict, 'SAFE');
+  assert.equal(res.verdict, LOW_RISK_VERDICT);
   assert.equal(res.shouldAlertGuardian, false);
 });
 
@@ -93,7 +94,7 @@ test('Fraud Gym rewards refusing Digital Arrest isolation', () => {
 });
 
 test('HTTP server API endpoints respond correctly end-to-end', async () => {
-  const server = createAppServer();
+  const server = createAppServer({ dbPath: ':memory:' });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -102,12 +103,21 @@ test('HTTP server API endpoints respond correctly end-to-end', async () => {
     const health = await fetch(`${baseUrl}/api/health`).then((r) => r.json());
     assert.equal(health.status, 'ok');
 
-    const radar = await fetch(`${baseUrl}/api/radar?type=upi`).then((r) => r.json());
+    const sessRes = await fetch(`${baseUrl}/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    const cookie = (sessRes.headers.get('set-cookie') || '').split(';')[0];
+    const { csrfToken } = await sessRes.json();
+    const postHeaders = { 'Content-Type': 'application/json', Cookie: cookie, 'X-CSRF-Token': csrfToken };
+
+    const radar = await fetch(`${baseUrl}/api/radar?type=upi`, { headers: { Cookie: cookie } }).then((r) => r.json());
     assert.ok(radar.count >= 2);
 
     const upiRes = await fetch(`${baseUrl}/api/upi-check`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: postHeaders,
       body: JSON.stringify({
         payload: 'upi://pay?pa=msedcl@sbi&pn=MSEDCL%20Mahavitaran&am=1420&mc=4900',
         flowType: 'pay',
@@ -118,7 +128,7 @@ test('HTTP server API endpoints respond correctly end-to-end', async () => {
 
     const packet = await fetch(`${baseUrl}/api/incident-1930`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: postHeaders,
       body: JSON.stringify({ category: 'Digital Arrest', riskScore: 98, identifiers: ['+91-98204-77193'] })
     }).then((r) => r.json());
     assert.ok(packet.referenceId.startsWith('KVC-1930-'));
@@ -130,7 +140,11 @@ test('HTTP server API endpoints respond correctly end-to-end', async () => {
     assert.equal(pptxRes.status, 200);
     assert.match(pptxRes.headers.get('content-type') || '', /presentationml\.presentation/);
 
-    const resetRes = await fetch(`${baseUrl}/api/demo/reset`, { method: 'POST' }).then((r) => r.json());
+    const resetRes = await fetch(`${baseUrl}/api/demo/reset`, {
+      method: 'POST',
+      headers: postHeaders,
+      body: '{}'
+    }).then((r) => r.json());
     assert.equal(resetRes.reset, true);
     assert.ok(resetRes.radarCount >= 6);
   } finally {

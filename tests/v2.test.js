@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { analyzeMessage } from '../engine/scamAnalyzer.js';
+import { LOW_RISK_VERDICT } from '../engine/riskPipeline.js';
 import { checkUpiPayment } from '../engine/upiGuard.js';
 import { inspectPaymentReceipt, inspectVoiceDeepfake } from '../engine/deepfakeInspector.js';
 import { extractReceiptFields } from '../engine/ocrInspector.js';
@@ -31,7 +32,7 @@ test('Expanded 44+ threat examples dataset uses synthetic identifiers and evalua
       const res = analyzeMessage(ex.text);
       assert.ok(typeof res.riskScore === 'number');
       if (ex.category === 'legitimate') {
-        assert.equal(res.verdict, 'SAFE', `Legitimate example ${ex.id} false-flagged: ${res.riskScore}`);
+        assert.equal(res.verdict, LOW_RISK_VERDICT, `Legitimate example ${ex.id} false-flagged: ${res.riskScore}`);
         legitChecked++;
       } else if (res.riskScore >= 40) {
         threatsFlagged++;
@@ -171,22 +172,32 @@ test('Server v2 security hardening, session isolation, pairing tokens, privacy c
   const baseUrl = `http://127.0.0.1:${port}`;
 
   try {
-    // 1. Strict headers & CSP check + Establish session cookies via /api/health
+    // 1. Strict headers & CSP check + Establish session cookies via /api/session (not /api/health)
     const home = await fetch(`${baseUrl}/`);
     assert.equal(home.status, 200);
     assert.equal(home.headers.get('x-frame-options'), 'DENY');
     assert.equal(home.headers.get('x-content-type-options'), 'nosniff');
     assert.match(home.headers.get('content-security-policy') || '', /script-src 'self'/);
 
-    const healthA = await fetch(`${baseUrl}/api/health`);
-    const cookieA = (healthA.headers.get('set-cookie') || '').split(';')[0];
+    const healthCheck = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthCheck.status, 200);
+    assert.equal(healthCheck.headers.get('set-cookie'), null);
+
+    const sessA = await fetch(`${baseUrl}/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: '{}'
+    });
+    const cookieA = (sessA.headers.get('set-cookie') || '').split(';')[0];
     assert.match(cookieA, /^kavach_session=/);
-    assert.match(healthA.headers.get('set-cookie') || '', /SameSite=Strict/i);
+    assert.match(sessA.headers.get('set-cookie') || '', /SameSite=Strict/i);
+    let csrfA = (await sessA.json()).csrfToken;
+    assert.ok(csrfA);
 
     // 2. Cross-origin CSRF protection blocks POST mutations
     const csrfRes = await fetch(`${baseUrl}/api/analyze`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example', Cookie: cookieA },
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example', Cookie: cookieA, 'X-CSRF-Token': csrfA },
       body: JSON.stringify({ text: 'test' })
     });
     assert.equal(csrfRes.status, 403);
@@ -194,7 +205,7 @@ test('Server v2 security hardening, session isolation, pairing tokens, privacy c
     // 3. System status & 44 examples endpoint
     const statusRes = await fetch(`${baseUrl}/api/status`, { headers: { Cookie: cookieA } });
     const statusJson = await statusRes.json();
-    assert.match(statusJson.version, /^(2|3)\./);
+    assert.match(statusJson.version, /^(2|3|4)\./);
     assert.ok(statusJson.ocr);
     assert.ok(statusJson.audioModel);
 
@@ -202,35 +213,42 @@ test('Server v2 security hardening, session isolation, pairing tokens, privacy c
     const exJson = await exRes.json();
     assert.ok(exJson.count >= 40);
 
-    // 4. Register User A & User B (capturing rotated cookies) for isolated persistent history & Guardian pairing
+    // 4. Register User A & User B (capturing rotated cookies & CSRF tokens) for isolated persistent history & Guardian pairing
     const regA = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookieA, Origin: baseUrl },
+      headers: { 'Content-Type': 'application/json', Cookie: cookieA, Origin: baseUrl, 'X-CSRF-Token': csrfA },
       body: JSON.stringify({ username: 'user_a_v2', displayName: 'Elder A', password: 'Password123!' })
     });
     assert.equal(regA.status, 201);
     const authCookieA = (regA.headers.get('set-cookie') || '').split(';')[0];
+    const authCsrfA = (await regA.json()).csrfToken;
 
     await fetch(`${baseUrl}/api/privacy`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: authCookieA, Origin: baseUrl },
+      headers: { 'Content-Type': 'application/json', Cookie: authCookieA, Origin: baseUrl, 'X-CSRF-Token': authCsrfA },
       body: JSON.stringify({ saveHistory: true })
     });
     await fetch(`${baseUrl}/api/analyze`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: authCookieA, Origin: baseUrl },
+      headers: { 'Content-Type': 'application/json', Cookie: authCookieA, Origin: baseUrl, 'X-CSRF-Token': authCsrfA },
       body: JSON.stringify({ text: 'Urgent CBI KYC blocked call +91-9876543210 share OTP 9988' })
     });
 
-    const healthB = await fetch(`${baseUrl}/api/health`);
-    const cookieB = (healthB.headers.get('set-cookie') || '').split(';')[0];
+    const sessB = await fetch(`${baseUrl}/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: '{}'
+    });
+    const cookieB = (sessB.headers.get('set-cookie') || '').split(';')[0];
+    const csrfB = (await sessB.json()).csrfToken;
     const regB = await fetch(`${baseUrl}/api/auth/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookieB, Origin: baseUrl },
+      headers: { 'Content-Type': 'application/json', Cookie: cookieB, Origin: baseUrl, 'X-CSRF-Token': csrfB },
       body: JSON.stringify({ username: 'user_b_v2', displayName: 'Guardian B', password: 'Password123!' })
     });
     assert.equal(regB.status, 201);
     const authCookieB = (regB.headers.get('set-cookie') || '').split(';')[0];
+    const authCsrfB = (await regB.json()).csrfToken;
 
     const histA = await (await fetch(`${baseUrl}/api/history`, { headers: { Cookie: authCookieA } })).json();
     const histB = await (await fetch(`${baseUrl}/api/history`, { headers: { Cookie: authCookieB } })).json();
@@ -243,7 +261,7 @@ test('Server v2 security hardening, session isolation, pairing tokens, privacy c
     const pairCreate = await (
       await fetch(`${baseUrl}/api/guardian/pair/create`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: authCookieA, Origin: baseUrl },
+        headers: { 'Content-Type': 'application/json', Cookie: authCookieA, Origin: baseUrl, 'X-CSRF-Token': authCsrfA },
         body: JSON.stringify({ protectedName: 'Elder A' })
       })
     ).json();
@@ -251,7 +269,7 @@ test('Server v2 security hardening, session isolation, pairing tokens, privacy c
 
     const joinNoConsent = await fetch(`${baseUrl}/api/guardian/pair/join`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: authCookieB, Origin: baseUrl },
+      headers: { 'Content-Type': 'application/json', Cookie: authCookieB, Origin: baseUrl, 'X-CSRF-Token': authCsrfB },
       body: JSON.stringify({ pairCode: pairCreate.pairCode, guardianName: 'Son', consentAccepted: false })
     });
     assert.equal(joinNoConsent.status, 400);
@@ -259,7 +277,7 @@ test('Server v2 security hardening, session isolation, pairing tokens, privacy c
     const joinOk = await (
       await fetch(`${baseUrl}/api/guardian/pair/join`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: authCookieB, Origin: baseUrl },
+        headers: { 'Content-Type': 'application/json', Cookie: authCookieB, Origin: baseUrl, 'X-CSRF-Token': authCsrfB },
         body: JSON.stringify({ pairCode: pairCreate.pairCode, guardianName: 'Son', consentAccepted: true })
       })
     ).json();
@@ -271,6 +289,7 @@ test('Server v2 security hardening, session isolation, pairing tokens, privacy c
         'Content-Type': 'application/json',
         Cookie: authCookieB,
         Origin: baseUrl,
+        'X-CSRF-Token': authCsrfB,
         'X-Guardian-Token': 'wrong-token'
       },
       body: JSON.stringify({ active: true })
@@ -283,6 +302,7 @@ test('Server v2 security hardening, session isolation, pairing tokens, privacy c
         'Content-Type': 'application/json',
         Cookie: authCookieB,
         Origin: baseUrl,
+        'X-CSRF-Token': authCsrfB,
         'X-Guardian-Token': joinOk.guardianToken
       },
       body: JSON.stringify({ active: true })
@@ -292,7 +312,7 @@ test('Server v2 security hardening, session isolation, pairing tokens, privacy c
     // 6. PDF 1930 download endpoint
     const pdfResp = await fetch(`${baseUrl}/api/incident-1930/pdf`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: cookieA, Origin: baseUrl },
+      headers: { 'Content-Type': 'application/json', Cookie: authCookieA, Origin: baseUrl, 'X-CSRF-Token': authCsrfA },
       body: JSON.stringify({ category: 'Phishing', riskScore: 88, identifiers: ['fake@okaxis'], summary: 'Attempted scam.' })
     });
     assert.equal(pdfResp.status, 200);

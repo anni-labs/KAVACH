@@ -21,24 +21,38 @@ test('Password hashing uses unique per-user salt + scrypt + timingSafeEqual veri
 });
 
 test('Guest authorization gates, auth lifecycle, session rotation, expiry, deletion, and SSE/API secret-leak checks', async () => {
-  const server = createAppServer({ dbPath: ':memory:', sessionTtlMs: 250, maxHeavyConcurrency: 1 });
+  const server = createAppServer({ dbPath: ':memory:', sessionTtlMs: 450, maxHeavyConcurrency: 1 });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
   async function guestClient() {
-    const h = await fetch(`${baseUrl}/api/health`);
+    const h = await fetch(`${baseUrl}/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: baseUrl },
+      body: '{}'
+    });
     let cookie = (h.headers.get('set-cookie') || '').split(';')[0];
+    let csrf = (await h.json()).csrfToken;
     const call = async (route, body, headers = {}) => {
+      const method = body === undefined ? 'GET' : 'POST';
       const res = await fetch(`${baseUrl}${route}`, {
-        method: body === undefined ? 'GET' : 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: baseUrl, ...headers },
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookie,
+          Origin: baseUrl,
+          ...(method !== 'GET' && csrf ? { 'X-CSRF-Token': csrf } : {}),
+          ...headers
+        },
         ...(body === undefined ? {} : { body: JSON.stringify(body) })
       });
       const set = res.headers.get('set-cookie');
       const nextCookie = set ? set.split(';')[0] : null;
       if (nextCookie) cookie = nextCookie;
       const text = await res.text();
-      return { status: res.status, cookie, nextCookie, data: text ? JSON.parse(text) : {} };
+      const data = text ? JSON.parse(text) : {};
+      if (data.csrfToken) csrf = data.csrfToken;
+      return { status: res.status, cookie, nextCookie, data };
     };
     return { call, getCookie: () => cookie, setCookie: (c) => (cookie = c) };
   }
@@ -117,10 +131,10 @@ test('Guest authorization gates, auth lifecycle, session rotation, expiry, delet
     assert.equal(delOk.status, 200);
     assert.equal((await g.call('/api/history')).status, 401);
 
-    // 5. Expired session enforcement (TTL set to 250ms in test server)
+    // 5. Expired session enforcement (TTL set to 450ms in test server)
     const expClient = await guestClient();
-    await new Promise((r) => setTimeout(r, 320));
-    const afterExp = await expClient.call('/api/health');
+    await new Promise((r) => setTimeout(r, 580));
+    const afterExp = await expClient.call('/api/session', {});
     assert.equal(afterExp.data.sessionExpiredRotated, true);
     assert.notEqual(afterExp.nextCookie, null);
   } finally {
@@ -167,4 +181,84 @@ test('PDF report redacts by default, transliterates Hindi/Marathi text, and pagi
   assert.doesNotMatch(pdfStr, /9876543210/);
   assert.doesNotMatch(pdfStr, /fraud99@ybl/);
   assert.doesNotMatch(pdfStr, /t=secret/);
+});
+
+test('Reverse proxy headers (X-Forwarded-Host & X-Forwarded-For) require trusted proxy configuration', async () => {
+  // 1. Untrusted default server rejects spoofed X-Forwarded-Host Origin bypass
+  const untrustedServer = createAppServer({ dbPath: ':memory:' });
+  await new Promise((r) => untrustedServer.listen(0, '127.0.0.1', r));
+  const untrustedBase = `http://127.0.0.1:${untrustedServer.address().port}`;
+  try {
+    const spoofedRes = await fetch(`${untrustedBase}/api/session`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://kavach-demo.up.railway.app',
+        'X-Forwarded-Host': 'kavach-demo.up.railway.app',
+        'X-Forwarded-For': '203.0.113.42'
+      },
+      body: '{}'
+    });
+    assert.equal(spoofedRes.status, 403);
+  } finally {
+    await new Promise((r) => untrustedServer.close(r));
+  }
+
+  // 2. Trusted loopback proxy with allowedHosts accepts valid forwarded headers and rejects mismatched Origin
+  const server = createAppServer({
+    dbPath: ':memory:',
+    trustProxy: 'loopback',
+    allowedHosts: ['kavach-demo.up.railway.app']
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  try {
+    const sessRes = await fetch(`${base}/api/session`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://kavach-demo.up.railway.app',
+        'X-Forwarded-Host': 'kavach-demo.up.railway.app',
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-For': '203.0.113.42'
+      },
+      body: '{}'
+    });
+    assert.equal(sessRes.status, 200);
+    const cookie = (sessRes.headers.get('set-cookie') || '').split(';')[0];
+    assert.match(sessRes.headers.get('set-cookie') || '', /; Secure/i);
+    const { csrfToken } = await sessRes.json();
+
+    const okRes = await fetch(`${base}/api/analyze`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookie,
+        'X-CSRF-Token': csrfToken,
+        Origin: 'https://kavach-demo.up.railway.app',
+        'X-Forwarded-Host': 'kavach-demo.up.railway.app',
+        'X-Forwarded-Proto': 'https',
+        'X-Forwarded-For': '203.0.113.42'
+      },
+      body: JSON.stringify({ text: 'Never share your OTP.' })
+    });
+    assert.equal(okRes.status, 200);
+
+    const badRes = await fetch(`${base}/api/analyze`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Cookie: cookie,
+        'X-CSRF-Token': csrfToken,
+        Origin: 'https://attacker.invalid',
+        'X-Forwarded-Host': 'kavach-demo.up.railway.app',
+        'X-Forwarded-Proto': 'https'
+      },
+      body: JSON.stringify({ text: 'test' })
+    });
+    assert.equal(badRes.status, 403);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
 });
