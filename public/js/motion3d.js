@@ -70,13 +70,15 @@ function runHeroEntrance() {
     delay: 0.14,
     ease: 'power3.out'
   });
-  g.from('.floating-scan-card, .floating-alert-card', {
-    y: 36,
+  const isMobile = window.innerWidth <= 760;
+  g.from('.floating-alert-card, .floating-scan-card', {
+    y: isMobile ? 14 : 36,
     opacity: 0,
-    duration: 1.0,
-    stagger: 0.14,
-    delay: 0.2,
-    ease: 'expo.out'
+    duration: 0.75,
+    stagger: isMobile ? 0 : 0.14,
+    delay: 0.12,
+    ease: 'expo.out',
+    clearProps: 'transform'
   });
 }
 
@@ -542,7 +544,7 @@ function init3DCarousel() {
   ];
 
   const count = CARDS.length;
-  const radius = 470;
+  const radius = window.innerWidth < 760 ? 275 : 470;
 
   ring.innerHTML = CARDS.map((c, idx) => {
     const angle = (idx * 360) / count;
@@ -567,6 +569,15 @@ function init3DCarousel() {
       window.dispatchEvent(new CustomEvent('kavach:run-card', { detail: card }));
     });
   });
+
+  const isMobile = window.innerWidth <= 760;
+  if (isMobile) {
+    ring.style.transform = 'none';
+    ring.querySelectorAll('.card-3d-item').forEach((el) => {
+      el.style.transform = 'none';
+    });
+    return;
+  }
 
   if (hasGSAP && !reducedMotion) {
     window.gsap.set(ring, { z: -radius });
@@ -637,8 +648,10 @@ function initManifestoReveal() {
 
 function initPolishInteractions() {
   if (reducedMotion) return;
+  const isTouch = window.matchMedia('(pointer: coarse)').matches;
 
-  document.querySelectorAll('.tilt-card').forEach((card) => {
+  if (!isTouch) {
+    document.querySelectorAll('.tilt-card').forEach((card) => {
     card.addEventListener('pointermove', (e) => {
       const r = card.getBoundingClientRect();
       const rx = ((e.clientX - r.left) / r.width - 0.5) * 8;
@@ -667,12 +680,13 @@ function initPolishInteractions() {
         window.gsap.to(btn, { x: dx, y: dy, duration: 0.35, ease: 'power2.out' });
       }
     });
-    btn.addEventListener('pointerleave', () => {
-      if (hasGSAP) {
-        window.gsap.to(btn, { x: 0, y: 0, duration: 0.65, ease: 'elastic.out(1, 0.45)' });
-      }
+      btn.addEventListener('pointerleave', () => {
+        if (hasGSAP) {
+          window.gsap.to(btn, { x: 0, y: 0, duration: 0.65, ease: 'elastic.out(1, 0.45)' });
+        }
+      });
     });
-  });
+  }
 
   if (hasGSAP) {
     window.gsap.utils.toArray('.section .section-title').forEach((title) => {
@@ -703,13 +717,15 @@ function initPolishInteractions() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  initPreloader();
-  initSmoothScroll();
-  initGooeyInk();
-  initHero3DDevice();
-  initCobaltWave();
-  init3DCarousel();
-  initManifestoReveal();
-  initPolishInteractions();
-});
+function bootMotion3D() {
+  try { initPreloader(); } catch { document.getElementById('preloader')?.remove(); }
+  for (const fn of [initSmoothScroll, initGooeyInk, initHero3DDevice, initCobaltWave, init3DCarousel, initManifestoReveal, initPolishInteractions]) {
+    try { fn(); } catch {}
+  }
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootMotion3D);
+} else {
+  bootMotion3D();
+}
