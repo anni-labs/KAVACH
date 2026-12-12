@@ -1707,9 +1707,14 @@ html.has-gsap .magnetic-btn {
     margin-top: 10px;
     gap: 10px;
   }
+  #fluid-ink-canvas {
+    display: none !important;
+  }
   #hero-3d-canvas {
     height: 280px;
     min-height: 260px;
+    touch-action: pan-y;
+    cursor: default;
   }
   .floating-alert-card,
   .floating-scan-card {
@@ -1987,6 +1992,16 @@ html.has-gsap .magnetic-btn {
 @media (max-width: 680px) {
   .examples-list {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (pointer: coarse) {
+  #fluid-ink-canvas {
+    display: none !important;
+  }
+  #hero-3d-canvas {
+    touch-action: pan-y;
+    cursor: default;
   }
 }
 
