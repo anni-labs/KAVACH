@@ -230,7 +230,8 @@ export function createAppServer(options = {}) {
 
       const p = u.pathname;
       const m = req.method;
-      const clientIp = req.socket?.remoteAddress || '127.0.0.1';
+      const fwdIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+      const clientIp = (process.env.TRUST_PROXY === 'true' && fwdIp) || req.socket?.remoteAddress || '127.0.0.1';
 
       if (p.startsWith('/api/')) {
         if (!['GET', 'POST', 'DELETE'].includes(m)) throw fail(405, 'Method not allowed');
@@ -338,7 +339,8 @@ export function createAppServer(options = {}) {
           }
           res.writeHead(200, {
             'Content-Type': 'text/event-stream',
-            'Cache-Control': 'no-cache',
+            'Cache-Control': 'no-cache, no-transform',
+            'X-Accel-Buffering': 'no',
             Connection: 'keep-alive'
           });
           set.add(res);
@@ -898,7 +900,8 @@ export function createAppServer(options = {}) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3456);
-  createAppServer().listen(port, '127.0.0.1', () => {
+  const host = process.env.HOST || '127.0.0.1';
+  createAppServer().listen(port, host, () => {
     console.log(`KAVACH v3.0 Shield running at http://localhost:${port}`);
   });
 }
