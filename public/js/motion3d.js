@@ -136,7 +136,11 @@ function initSmoothScroll() {
 
 function initGooeyInk() {
   const canvas = document.getElementById('fluid-ink-canvas');
-  if (!canvas || reducedMotion) return;
+  const isPhoneOrTouch = window.innerWidth <= 760 || window.matchMedia('(pointer: coarse)').matches;
+  if (!canvas || reducedMotion || isPhoneOrTouch) {
+    if (canvas) canvas.style.display = 'none';
+    return;
+  }
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -265,29 +269,34 @@ function initHero3DDevice() {
   resize();
   window.addEventListener('resize', resize);
 
-  canvas.addEventListener('pointerdown', (e) => {
-    dragging = true;
-    dragStart = { x: e.clientX, y: e.clientY, ry: targetRotY, rx: targetRotX };
-    try { canvas.setPointerCapture?.(e.pointerId); } catch {}
-  });
-  const stopDrag = () => { dragging = false; };
-  window.addEventListener('pointerup', stopDrag);
-  window.addEventListener('pointercancel', stopDrag);
+  const isPhoneOrTouch = window.innerWidth <= 760 || window.matchMedia('(pointer: coarse)').matches;
+  if (!isPhoneOrTouch) {
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') return;
+      dragging = true;
+      dragStart = { x: e.clientX, y: e.clientY, ry: targetRotY, rx: targetRotX };
+      try { canvas.setPointerCapture?.(e.pointerId); } catch {}
+    });
+    const stopDrag = () => { dragging = false; };
+    window.addEventListener('pointerup', stopDrag);
+    window.addEventListener('pointercancel', stopDrag);
 
-  window.addEventListener('pointermove', (e) => {
-    if (dragging && dragStart) {
-      targetRotY = dragStart.ry + (e.clientX - dragStart.x) * 0.012;
-      targetRotX = Math.max(-0.7, Math.min(0.7, dragStart.rx + (e.clientY - dragStart.y) * 0.009));
-    } else {
-      const rect = canvas.getBoundingClientRect();
-      if (e.clientY >= rect.top - 140 && e.clientY <= rect.bottom + 140) {
-        const nx = (e.clientX - (rect.left + rect.width / 2)) / (rect.width || 1);
-        const ny = (e.clientY - (rect.top + rect.height / 2)) / (rect.height || 1);
-        targetRotY = -0.2 + nx * 0.55;
-        targetRotX = 0.12 - ny * 0.32;
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      if (dragging && dragStart) {
+        targetRotY = dragStart.ry + (e.clientX - dragStart.x) * 0.012;
+        targetRotX = Math.max(-0.7, Math.min(0.7, dragStart.rx + (e.clientY - dragStart.y) * 0.009));
+      } else {
+        const rect = canvas.getBoundingClientRect();
+        if (e.clientY >= rect.top - 140 && e.clientY <= rect.bottom + 140) {
+          const nx = (e.clientX - (rect.left + rect.width / 2)) / (rect.width || 1);
+          const ny = (e.clientY - (rect.top + rect.height / 2)) / (rect.height || 1);
+          targetRotY = -0.2 + nx * 0.55;
+          targetRotX = 0.12 - ny * 0.32;
+        }
       }
-    }
-  });
+    });
+  }
 
   function proj3D(x, y, z, rx, ry, scale, cx, cy) {
     const cosY = Math.cos(ry);
