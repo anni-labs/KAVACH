@@ -210,6 +210,14 @@
 
       <div id="system-status-bar" class="system-status-bar" aria-live="polite"></div>
 
+      <section class="security-center-strip" id="security-center" aria-label="Account Security Center">
+        <div class="sec-center-header">
+          <span class="sec-center-title">SECURITY CENTER &bull; SESSION TELEMETRY</span>
+          <a href="/auth.html" id="sec-center-manage-link" class="sec-center-link">Manage MFA &amp; Sessions &rarr;</a>
+        </div>
+        <div class="sec-center-grid" id="security-center-grid"></div>
+      </section>
+
       <div class="tab-bar" role="tablist">
         <button type="button" class="tab-btn active" id="tab-btn-message" data-tab="tab-message" role="tab" aria-selected="true" aria-controls="tab-message">1. Message &amp; Phishing</button>
         <button type="button" class="tab-btn" id="tab-btn-call" data-tab="tab-call" role="tab" aria-selected="false" aria-controls="tab-call">2. Scam Call Shield (Voice)</button>
@@ -258,19 +266,23 @@
               <button type="button" id="btn-unified-scan" class="pill-btn pill-btn-cobalt">Auto-Route (Msg / UPI / URL)</button>
               <button type="button" id="btn-voice-dictate-msg" class="pill-btn pill-btn-outline">Speak Input (Mic)</button>
             </div>
+            <label style="display:inline-flex; align-items:center; gap:8px; margin-top:10px; font-size:0.78rem; color:var(--muted-light); cursor:pointer;">
+              <input type="checkbox" id="msg-browser-local-toggle" />
+              <span>Browser-local pre-screen only (zero server transmission)</span>
+            </label>
           </div>
 
           <!-- TAB 2: Live Scam Call Shield -->
-          <div id="tab-call" class="tab-panel">
+          <div id="tab-call" class="tab-panel" role="tabpanel">
             <div class="field-label">Live Multilingual Call Audio &amp; Coercion Stream</div>
             <p style="font-size:0.86rem; color:var(--muted-light); margin-top:0;">
               Use browser microphone transcription or a scripted demo call. KAVACH screens transcript fraud signals, not phone calls or voice authenticity.
             </p>
 
             <div style="display:flex; gap:10px; flex-wrap:wrap;">
-              <button id="btn-sim-call" class="pill-btn pill-btn-ink magnetic-btn">Play Simulated Scam Call</button>
-              <button id="btn-mic-call" class="pill-btn pill-btn-cobalt">Start Live Mic Shield</button>
-              <button id="btn-stop-call" class="pill-btn pill-btn-outline">Stop Stream</button>
+              <button type="button" id="btn-sim-call" class="pill-btn pill-btn-ink magnetic-btn">Play Simulated Scam Call</button>
+              <button type="button" id="btn-mic-call" class="pill-btn pill-btn-cobalt">Start Live Mic Shield</button>
+              <button type="button" id="btn-stop-call" class="pill-btn pill-btn-outline">Stop Stream</button>
             </div>
 
             <div class="call-monitor-box">
@@ -293,10 +305,10 @@
           <div id="tab-upi" class="tab-panel">
             <div class="field-label">Simulated QR / Payment Scenarios</div>
             <div class="preset-row">
-              <button class="preset-chip" data-upi-preset="collect_trap">QR: Amazon ₹4,999 Cashback Collect</button>
-              <button class="preset-chip" data-upi-preset="electricity_vpa">VPA: MSEDCL Disconnection</button>
-              <button class="preset-chip" data-upi-preset="olx_army">QR: OLX "Army Buyer" ₹12,000</button>
-              <button class="preset-chip" data-upi-preset="official_safe">Sample MSEDCL payment</button>
+              <button type="button" class="preset-chip" data-upi-preset="collect_trap">QR: Amazon ₹4,999 Cashback Collect</button>
+              <button type="button" class="preset-chip" data-upi-preset="electricity_vpa">VPA: MSEDCL Disconnection</button>
+              <button type="button" class="preset-chip" data-upi-preset="olx_army">QR: OLX "Army Buyer" ₹12,000</button>
+              <button type="button" class="preset-chip" data-upi-preset="official_safe">Sample MSEDCL payment</button>
             </div>
 
             <div class="form-grid-2" style="margin-bottom:12px;">
@@ -317,7 +329,7 @@
             <input id="upi-reason-input" class="cyber-input" placeholder="e.g. 'Enter PIN to receive ₹4,999 Amazon cashback refund'" />
 
             <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
-              <button id="btn-check-upi" class="pill-btn pill-btn-ink magnetic-btn">Inspect Before Paying</button>
+              <button type="button" id="btn-check-upi" class="pill-btn pill-btn-ink magnetic-btn">Inspect Before Paying</button>
               <label for="upi-qr-file" class="pill-btn pill-btn-outline" style="cursor:pointer;">Scan QR Image
                 <input id="upi-qr-file" type="file" accept="image/*" style="display:none;" />
               </label>
@@ -465,6 +477,7 @@
           <div class="trigger-list" id="trigger-list"></div>
           <div id="ai-insight-box" class="ai-insight-box" style="display:none;"></div>
           <div id="recommended-actions-box" class="action-box" style="display:none;"></div>
+          <div id="explainability-box" style="display:none; font-size:0.78rem; margin-top:10px; padding:10px 12px; border-radius:12px; background:rgba(10,10,11,0.04);"></div>
 
           <div class="verdict-actions">
             <button type="button" id="btn-speak-verdict" class="pill-btn pill-btn-outline pill-btn-sm">🔊 Speak Warning</button>
@@ -489,15 +502,15 @@
 
       <div class="radar-controls">
         <div class="preset-row" style="margin-bottom:0;">
-          <button class="preset-chip radar-filter active" data-type="all">All Threats</button>
-          <button class="preset-chip radar-filter" data-type="upi">UPI Handles</button>
-          <button class="preset-chip radar-filter" data-type="phone">Phone / VoIP</button>
-          <button class="preset-chip radar-filter" data-type="url">Phishing URLs</button>
+          <button type="button" class="preset-chip radar-filter active" data-type="all">All Threats</button>
+          <button type="button" class="preset-chip radar-filter" data-type="upi">UPI Handles</button>
+          <button type="button" class="preset-chip radar-filter" data-type="phone">Phone / VoIP</button>
+          <button type="button" class="preset-chip radar-filter" data-type="url">Phishing URLs</button>
         </div>
 
         <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
           <input id="radar-search" aria-label="Search local radar" class="cyber-input" style="width:240px; padding:9px 14px;" placeholder="Search UPI, phone, city..." />
-          <button id="btn-open-report-modal" class="pill-btn pill-btn-yellow pill-btn-sm">+ Report Scam</button>
+          <button type="button" id="btn-open-report-modal" class="pill-btn pill-btn-yellow pill-btn-sm">+ Report Scam</button>
         </div>
       </div>
 
@@ -517,7 +530,7 @@
         <!-- Protected Elder Phone -->
         <div class="phone-frame tilt-card">
           <div class="phone-status-bar">
-            <span>PROTECTED DEVICE • MEERA SHARMA</span>
+            <span id="protected-device-label">PROTECTED DEVICE • GUEST SESSION</span>
             <span id="elder-lang-tag" style="color:var(--yellow);">VOICE: HINDI</span>
           </div>
 
@@ -526,7 +539,7 @@
               DEMO HOLD ACTIVE
             </div>
             <p style="font-size:0.82rem; color:#FFD2D2; margin:6px 0 0;">
-              A high-risk warning was recorded. Speak with Aarav (Son) before approving any transfer or OTP.
+              A high-risk warning was recorded. Speak with your paired Family Guardian before approving any transfer or OTP.
             </p>
           </div>
 
@@ -536,8 +549,8 @@
               Demo ready — inspect a message or payment QR
             </div>
             <div style="display:flex; gap:10px; flex-wrap:wrap;">
-              <button id="btn-elder-speak-hi" class="pill-btn pill-btn-yellow pill-btn-sm">🔊 Play Hindi Voice Alert</button>
-              <button id="btn-elder-speak-mr" class="pill-btn pill-btn-dark-ghost pill-btn-sm">🔊 Marathi Alert</button>
+              <button type="button" id="btn-elder-speak-hi" class="pill-btn pill-btn-yellow pill-btn-sm">🔊 Play Hindi Voice Alert</button>
+              <button type="button" id="btn-elder-speak-mr" class="pill-btn pill-btn-dark-ghost pill-btn-sm">🔊 Marathi Alert</button>
             </div>
           </div>
 
@@ -570,7 +583,7 @@
         <!-- Family Guardian Console -->
         <div class="phone-frame tilt-card">
           <div class="phone-status-bar">
-            <span>GUARDIAN CONSOLE • AARAV SHARMA</span>
+            <span id="guardian-console-label">GUARDIAN CONSOLE • NOT LINKED</span>
             <span id="guardian-sse-badge" style="color:#34D399;">LOCAL DEMO ONLY</span>
           </div>
 
@@ -696,7 +709,7 @@
       <label class="field-label" for="rep-summary">What Happened?</label>
       <textarea id="rep-summary" class="cyber-textarea" style="min-height:80px;" placeholder="Describe the scam script or collect trap..."></textarea>
       <div style="margin-top:14px; display:flex; justify-content:flex-end;">
-        <button id="btn-submit-radar" class="pill-btn pill-btn-ink">Save Local Report</button>
+        <button type="button" id="btn-submit-radar" class="pill-btn pill-btn-ink">Save Local Report</button>
       </div>
     </div>
   </div>
@@ -715,8 +728,8 @@
       <div style="font-size:0.76rem; color:var(--muted-light); margin-bottom:10px; padding:10px 12px; border-radius:12px; background:rgba(10,10,11,0.04);">
         <strong>Processing Boundaries:</strong>
         <ul style="margin:6px 0 0 18px; padding:0;">
-          <li><strong>Browser-local:</strong> Receipt canvas normalization, blur score, QR jsQR decode, mic dictation UI.</li>
-          <li><strong>Server-local:</strong> Multilingual NLP rules, URL structure check, Tesseract/WinRT OCR, CPU Wav2Vec2 inference, SQLite storage.</li>
+          <li><strong>Browser-local:</strong> Optional pre-screen mode, receipt canvas normalization, blur score, QR jsQR decode, mic dictation UI.</li>
+          <li><strong>Hosted/Server-local:</strong> Multilingual NLP rules, URL structure check, Tesseract/WinRT OCR, CPU Wav2Vec2 worker inference, SQLite storage.</li>
           <li><strong>External (opt-in only):</strong> Gemini receives PII-redacted text; Safe Browsing v4 transmits full extracted URLs.</li>
         </ul>
       </div>
@@ -745,9 +758,27 @@
         <input type="checkbox" id="priv-hist-toggle" />
       </label>
 
-      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; margin-top:16px;">
-        <button type="button" id="btn-clear-history" class="pill-btn pill-btn-outline pill-btn-sm">Clear Scan History</button>
-        <button type="button" id="btn-wipe-session" class="pill-btn pill-btn-danger pill-btn-sm">Wipe Session Data</button>
+      <div class="privacy-toggle-row">
+        <div>
+          <strong>Scan History Retention Window (Signed-in Only)</strong>
+          <div style="font-size:0.78rem; color:var(--muted-light);">Automatically purges saved scan summaries older than the selected window.</div>
+        </div>
+        <select id="priv-retention-select" class="cyber-select" style="width:auto; min-width:110px; padding:6px 10px;">
+          <option value="7">7 Days</option>
+          <option value="30" selected>30 Days</option>
+          <option value="90">90 Days</option>
+        </select>
+      </div>
+
+      <div style="display:flex; gap:8px; justify-content:space-between; align-items:center; flex-wrap:wrap; margin-top:16px;">
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-export-privacy-data" class="pill-btn pill-btn-outline pill-btn-sm">Export Data (JSON)</button>
+          <a href="/auth.html" class="pill-btn pill-btn-outline pill-btn-sm">MFA / Sessions / Delete Account</a>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" id="btn-clear-history" class="pill-btn pill-btn-outline pill-btn-sm">Clear Scan History</button>
+          <button type="button" id="btn-wipe-session" class="pill-btn pill-btn-danger pill-btn-sm">Wipe Session Data</button>
+        </div>
       </div>
     </div>
   </div>
@@ -757,7 +788,7 @@
     <div class="glass-card glass-card-amber modal-box">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
         <h3 style="margin:0; font-family:var(--font-display); font-size:1.2rem;" id="info-modal-title">Dossier</h3>
-        <button class="pill-btn pill-btn-outline pill-btn-sm" data-close-modal="info-modal">Close</button>
+        <button type="button" class="pill-btn pill-btn-outline pill-btn-sm" data-close-modal="info-modal">Close</button>
       </div>
       <div id="info-modal-body" style="font-size:0.9rem; color:var(--ink);"></div>
     </div>
@@ -765,10 +796,10 @@
 
   <div class="toast" id="toast" role="status"></div>
 
-  <!-- GSAP, ScrollTrigger, Lenis & browser-independent jsQR -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js"></script>
+  <!-- Self-hosted Pinned GSAP, ScrollTrigger, Lenis & jsQR (SHA-384 SRI verified, zero third-party script CDNs) -->
+  <script src="/vendor/gsap.min.js" integrity="sha384-g4NTh/Iv5PPU4xPyhEWqPcwtNXOvdaDI8LLnyYfyNZOjKJeYQyjzQ9X5275eBjpt" crossorigin="anonymous"></script>
+  <script src="/vendor/ScrollTrigger.min.js" integrity="sha384-Z3REaz79l2IaAZqJsSABtTbhjgOUYyV3p90XNnAPCSHg3EMTz1fouunq9WZRtj3d" crossorigin="anonymous"></script>
+  <script src="/vendor/lenis.min.js" integrity="sha384-B2WBjDzEjJpYvhmi2UyEn7rektqkf5suS6sNoyyrf0EBAwBHdkiXxIlU0V5Ru2ed" crossorigin="anonymous"></script>
   <script src="/vendor/jsqr.js"></script>
   <script type="module" src="/js/motion3d.js"></script>
   <script type="module" src="/js/app.js"></script>
