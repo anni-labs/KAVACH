@@ -1,5 +1,6 @@
 import './config/loadEnv.js';
 import http from 'node:http';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -137,10 +138,12 @@ function num(b, k, min, max) {
 export function createAppServer(options = {}) {
   const seedRadarPromise = fs.readFile(path.join(root, 'data', 'seed-radar.json'), 'utf8').then(JSON.parse);
   const examplesPromise = fs.readFile(path.join(root, 'data', 'threat-examples.json'), 'utf8').then(JSON.parse);
+  const volumeMount = process.env.RAILWAY_VOLUME_MOUNT_PATH || (fsSync.existsSync('/data') ? '/data' : '');
+  const defaultDbPath = volumeMount ? path.join(volumeMount, 'kavach.db') : path.join(root, 'data', 'kavach.db');
   const dbPath =
     options.dbPath !== undefined
       ? options.dbPath
-      : process.env.KAVACH_DB_PATH || path.join(root, 'data', 'kavach.db');
+      : process.env.KAVACH_DB_PATH || defaultDbPath;
   const sessionTtlMs = options.sessionTtlMs || 2 * 60 * 60 * 1000;
   const maxHeavyConcurrency = options.maxHeavyConcurrency || 2;
   const maxSsePerSession = 5;
@@ -202,15 +205,24 @@ export function createAppServer(options = {}) {
     if (req.headers['sec-fetch-site'] === 'cross-site') {
       throw fail(403, 'Cross-origin request rejected');
     }
-    if (req.headers.origin && req.headers.host) {
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    if (req.headers.origin && rawHost) {
       let originHost = '';
       try {
         originHost = new URL(req.headers.origin).host;
       } catch {
         throw fail(403, 'Invalid Origin');
       }
-      if (originHost !== req.headers.host) throw fail(403, 'Cross-origin request rejected');
+      if (originHost !== rawHost) throw fail(403, 'Cross-origin request rejected');
     }
+  }
+
+  function getClientIp(req) {
+    if (process.env.TRUST_PROXY !== 'false' && req.headers['x-forwarded-for']) {
+      const first = String(req.headers['x-forwarded-for']).split(',')[0].trim();
+      if (first) return first;
+    }
+    return req.socket?.remoteAddress || '127.0.0.1';
   }
 
   const server = http.createServer(async (req, res) => {
@@ -230,8 +242,7 @@ export function createAppServer(options = {}) {
 
       const p = u.pathname;
       const m = req.method;
-      const fwdIp = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-      const clientIp = (process.env.TRUST_PROXY === 'true' && fwdIp) || req.socket?.remoteAddress || '127.0.0.1';
+      const clientIp = getClientIp(req);
 
       if (p.startsWith('/api/')) {
         if (!['GET', 'POST', 'DELETE'].includes(m)) throw fail(405, 'Method not allowed');
@@ -339,8 +350,7 @@ export function createAppServer(options = {}) {
           }
           res.writeHead(200, {
             'Content-Type': 'text/event-stream',
-            'Cache-Control': 'no-cache, no-transform',
-            'X-Accel-Buffering': 'no',
+            'Cache-Control': 'no-cache',
             Connection: 'keep-alive'
           });
           set.add(res);
@@ -900,8 +910,15 @@ export function createAppServer(options = {}) {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT || 3456);
-  const host = process.env.HOST || '127.0.0.1';
-  createAppServer().listen(port, host, () => {
-    console.log(`KAVACH v3.0 Shield running at http://localhost:${port}`);
+  const host = process.env.HOST || '0.0.0.0';
+  const appServer = createAppServer();
+  appServer.listen(port, host, () => {
+    console.log(`KAVACH v3.0 Shield running at http://${host}:${port}`);
   });
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    process.on(sig, () => {
+      appServer.close(() => process.exit(0));
+      setTimeout(() => process.exit(0), 5000).unref();
+    });
+  }
 }

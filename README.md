@@ -19,6 +19,16 @@
    npm start
    ```
    Open [http://localhost:3456](http://localhost:3456) (Account / Guest Portal at `/auth.html`).
+
+## Deploy to Railway (Recommended Production Host)
+
+This package includes `Dockerfile`, `railway.toml`, `.dockerignore`, reverse-proxy `X-Forwarded-For` / `X-Forwarded-Host` support, `0.0.0.0` host binding, and automatic Railway Volume detection:
+
+1. Push this extracted `kavach-shield` folder to a GitHub repo (or deploy directly via Railway CLI: `railway up`).
+2. In Railway, create a **New Project → Deploy from GitHub repo**. Railway auto-detects `railway.toml` + `Dockerfile` (Node 22 + native `tesseract-ocr` + `jsqr`).
+3. *(Recommended for persistent accounts & radar data)* Open your Railway service → **Volumes → Add Volume** with Mount Path **`/data`**. `server.js` automatically detects `/data` (or `RAILWAY_VOLUME_MOUNT_PATH`) and stores `kavach.db` there.
+4. *(Optional)* Add `GEMINI_API_KEY` or `SAFE_BROWSING_API_KEY` in Railway **Variables**. Leave `KAVACH_ENABLE_LOCAL_MODEL=false` on 512 MB plans (or set `true` on 2 GB+ plans).
+5. Click **Settings → Networking → Generate Domain** and open your live `https://*.up.railway.app` URL!
 6. Run verification suites:
    ```bash
    npm test
