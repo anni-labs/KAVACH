@@ -1,11 +1,15 @@
 /**
  * Sensitive data & financial credential redaction helpers.
  * Applied before optional external AI transmission, opt-in scan history,
- * Family Guardian alerts, community report summaries, and default PDF exports.
+ * Family Guardian alerts, community report summaries, audit metadata, and default PDF exports.
  */
 
 export function redactSensitiveData(rawText) {
   let text = String(rawText || '');
+
+  // Mask JWTs & Bearer/Basic credentials
+  text = text.replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]');
+  text = text.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]{8,}=*\b/gi, '$1 [REDACTED_TOKEN]');
 
   // Mask UPI payment URIs including query params (pa, pn, am, tr, tn)
   text = text.replace(/\bupi:\/\/[^\s<>"']+/gi, '[REDACTED_UPI_URI]');
@@ -21,7 +25,7 @@ export function redactSensitiveData(rawText) {
   text = text.replace(/\b[a-zA-Z0-9._%+-]{1,64}@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g, '[REDACTED_EMAIL]');
 
   // Mask UPI VPAs / handles (user@bank)
-  text = text.replace(/\b[a-zA-Z0-9._-]{2,64}@[a-zA-Z]{2,32}\b/g, '[REDACTED_UPI]');
+  text = text.replace(/\b[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9]{2,32}\b/g, '[REDACTED_UPI]');
 
   // Mask 16-digit card numbers (with spaces or hyphens)
   text = text.replace(/\b(?:\d{4}[-\s]?){3}\d{4}\b/g, '[REDACTED_CARD]');
