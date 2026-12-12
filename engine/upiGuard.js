@@ -4,11 +4,14 @@
  * and explicitly never claims official merchant verification or initiates payments.
  */
 
+import { buildUnifiedRiskDecision } from './riskPipeline.js';
+import { inspectUrlsLocally } from './urlInspector.js';
+
 export const isVpa = (s) => typeof s === 'string' && /^[a-z0-9][a-z0-9._-]{1,254}@[a-z0-9]{2,64}$/i.test(s);
 
 export function parseUpiPayload(rawInput) {
   const input = typeof rawInput === 'string' ? rawInput.trim() : '';
-  const out = { isUri: false, action: 'pay', pa: input, pn: '', am: null, tn: '', mc: '', mode: '', error: null };
+  const out = { isUri: false, action: 'pay', pa: input, pn: '', am: null, tn: '', mc: '', mode: '', refUrl: '', error: null };
   if (/^upi:\/\//i.test(input)) {
     out.isUri = true;
     try {
@@ -29,6 +32,7 @@ export function parseUpiPayload(rawInput) {
         if (p.getAll(key).length > 1) throw Error('Duplicate payment parameters');
       }
       for (const key of ['pa', 'pn', 'tn', 'mc', 'mode']) out[key] = (p.get(key) || '').trim();
+      out.refUrl = (p.get('url') || '').trim();
       if (p.has('am')) {
         const amount = p.get('am');
         if (!/^\d+(?:\.\d{1,2})?$/.test(amount) || !Number.isFinite(+amount) || +amount <= 0) {
@@ -100,6 +104,15 @@ export function checkUpiPayment({ payload, claimedReason = '', flowType = 'pay' 
     flag(15, 'CAUTION', 'High-value transaction', `Amount ₹${p.am} warrants double-checking payee identity in your official UPI app.`);
   }
 
+  if (p.refUrl) {
+    const urlCheck = inspectUrlsLocally(p.refUrl);
+    if (urlCheck.flagged.length > 0) {
+      flag(40, 'HIGH', 'Suspicious embedded reference URL in UPI QR', `Reference URL flagged locally: ${urlCheck.flagged[0].reasons.join(', ')}`);
+    } else {
+      flag(15, 'CAUTION', 'Embedded reference URL present', 'Verify invoice URL independently before opening.');
+    }
+  }
+
   const hit = (Array.isArray(radarRecords) ? radarRecords : []).find(
     (r) => r.type === 'upi' && String(r.identifier || '').toLowerCase() === p.pa.toLowerCase()
   );
@@ -120,7 +133,29 @@ export function checkUpiPayment({ payload, claimedReason = '', flowType = 'pay' 
     detail: 'Confirm the payee and amount in your official UPI app. KAVACH cannot verify bank ownership or block payment.'
   });
 
+  const unified = buildUnifiedRiskDecision({
+    heuristicScore: riskScore,
+    modelProbability: null,
+    triggers: flags.map((f, idx) => ({
+      id: `upi_flag_${idx + 1}`,
+      category: f.title,
+      severity: f.severity,
+      weight: f.severity === 'CRITICAL' ? 75 : f.severity === 'HIGH' ? 40 : 15,
+      reason: f.detail
+    })),
+    entities: { upis: [parsed.vpa], urls: p.refUrl ? [p.refUrl] : [] },
+    scamType: flags[0]?.title || 'UPI screening',
+    processingMode: 'hosted',
+    verdictOverride: verdict,
+    limitations: ['KAVACH cannot verify NPCI bank ownership or cancel/block real bank transactions.'],
+    baseActions: [
+      'Remember: receiving money via UPI NEVER requires entering your UPI PIN or scanning a payment QR.',
+      'Confirm the registered banking name shown inside your official UPI app before authorizing.'
+    ]
+  });
+
   return {
+    ...unified,
     parsed,
     riskScore,
     verdict,

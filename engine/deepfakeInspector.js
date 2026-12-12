@@ -1,4 +1,5 @@
 import { analyzeMessage } from './scamAnalyzer.js';
+import { buildUnifiedRiskDecision } from './riskPipeline.js';
 
 /**
  * Separates transcript scam analysis from audio authenticity inspection,
@@ -75,10 +76,32 @@ export function inspectVoiceDeepfake({
     ? modelResult.verdict
     : 'INCONCLUSIVE — VOICE AUTHENTICITY UNKNOWN';
 
+  const unified = buildUnifiedRiskDecision({
+    heuristicScore: riskScore,
+    modelProbability: syntheticProbability,
+    triggers: flags.map((f, idx) => ({
+      id: `voice_flag_${idx + 1}`,
+      category: f.metric,
+      severity: f.status,
+      weight: f.status === 'WARNING' ? 40 : 10,
+      reason: f.detail
+    })),
+    scamType: verdict,
+    processingMode: 'hosted',
+    verdictOverride: verdict,
+    limitations: modelResult?.limitations || [
+      'Transcript scam risk and vocal deepfake inference are separate measurements.',
+      'KAVACH never fabricates voice deepfake probabilities when a model is absent or audio quality fails.'
+    ],
+    baseActions: scan.recommendedActions
+  });
+
   return {
+    ...unified,
     mode: 'voice-deepfake',
     sampleLabel,
     syntheticProbability,
+    modelProbability: syntheticProbability,
     modelUsed: modelResult?.modelUsed || null,
     transcriptRiskScore: riskScore,
     riskScore,
@@ -91,6 +114,7 @@ export function inspectPaymentReceipt({
   utr = '',
   metadataEditor = '',
   claimedAmount = null,
+  ocrExtractedAmount = null,
   timestampText = '',
   paymentStatus = '',
   payeeName = '',
@@ -150,6 +174,15 @@ export function inspectPaymentReceipt({
     }
   }
 
+  if (Number.isFinite(claimedAmount) && Number.isFinite(ocrExtractedAmount) && Math.abs(claimedAmount - ocrExtractedAmount) > 1) {
+    add(
+      45,
+      'Amount mismatch (Claimed vs OCR)',
+      `₹${claimedAmount} vs ₹${ocrExtractedAmount}`,
+      'Entered amount differs from OCR-read figure on the receipt screenshot. Inspect both carefully.'
+    );
+  }
+
   if (timestampText) {
     const dateMatch = String(timestampText).match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})\b/);
     let futureFlag = false;
@@ -205,11 +238,34 @@ export function inspectPaymentReceipt({
     add(0, 'OCR', 'Unavailable', 'Enter visible reference, amount, and status manually.');
   }
 
+  const clampedScore = Math.min(99, riskScore);
+  const unified = buildUnifiedRiskDecision({
+    heuristicScore: clampedScore,
+    modelProbability: null,
+    triggers: flags.map((f, idx) => ({
+      id: `receipt_flag_${idx + 1}`,
+      category: f.metric,
+      severity: f.status,
+      weight: f.status === 'WARNING' ? 30 : 5,
+      reason: f.detail
+    })),
+    scamType: 'Payment receipt consistency audit',
+    processingMode: 'hosted',
+    verdictOverride: 'PAYMENT NOT VERIFIED',
+    limitations: [
+      'OCR extraction and image heuristics cannot prove a receipt is authentic or settled in your bank account.'
+    ],
+    baseActions: [
+      'Verify actual fund credit inside your official bank passbook or merchant UPI dashboard before releasing goods.'
+    ]
+  });
+
   return {
+    ...unified,
     mode: 'receipt-tamper',
     utr: cleanUtr || 'N/A',
     tamperProbability: null,
-    riskScore: Math.min(99, riskScore),
+    riskScore: clampedScore,
     verdict: 'PAYMENT NOT VERIFIED',
     flags
   };
