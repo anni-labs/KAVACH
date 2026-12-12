@@ -1,6 +1,7 @@
 // KAVACH — 3D Hardware Shield, Gooey Black Ink, Cobalt Wave & GSAP Motion
 
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
 const hasGSAP = Boolean(window.gsap && window.ScrollTrigger);
 if (hasGSAP) {
   window.gsap.registerPlugin(window.ScrollTrigger);
@@ -136,7 +137,11 @@ function initSmoothScroll() {
 
 function initGooeyInk() {
   const canvas = document.getElementById('fluid-ink-canvas');
-  if (!canvas || reducedMotion) return;
+  if (!canvas) return;
+  if (reducedMotion || isCoarsePointer) {
+    if (isCoarsePointer) canvas.style.display = 'none';
+    return;
+  }
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -268,7 +273,9 @@ function initHero3DDevice() {
   canvas.addEventListener('pointerdown', (e) => {
     dragging = true;
     dragStart = { x: e.clientX, y: e.clientY, ry: targetRotY, rx: targetRotX };
-    try { canvas.setPointerCapture?.(e.pointerId); } catch {}
+    if (e.pointerType !== 'touch') {
+      try { canvas.setPointerCapture?.(e.pointerId); } catch {}
+    }
   });
   const stopDrag = () => { dragging = false; };
   window.addEventListener('pointerup', stopDrag);
@@ -278,7 +285,7 @@ function initHero3DDevice() {
     if (dragging && dragStart) {
       targetRotY = dragStart.ry + (e.clientX - dragStart.x) * 0.012;
       targetRotX = Math.max(-0.7, Math.min(0.7, dragStart.rx + (e.clientY - dragStart.y) * 0.009));
-    } else {
+    } else if (e.pointerType !== 'touch') {
       const rect = canvas.getBoundingClientRect();
       if (e.clientY >= rect.top - 140 && e.clientY <= rect.bottom + 140) {
         const nx = (e.clientX - (rect.left + rect.width / 2)) / (rect.width || 1);
@@ -668,9 +675,8 @@ function initManifestoReveal() {
 
 function initPolishInteractions() {
   if (reducedMotion) return;
-  const isTouch = window.matchMedia('(pointer: coarse)').matches;
 
-  if (!isTouch) {
+  if (!isCoarsePointer) {
     document.querySelectorAll('.tilt-card').forEach((card) => {
     card.addEventListener('pointermove', (e) => {
       const r = card.getBoundingClientRect();
