@@ -32,34 +32,23 @@ function initPreloader() {
     return;
   }
 
-  let finished = false;
-  function finish() {
-    if (finished) return;
-    finished = true;
-    if (countEl) countEl.textContent = '100';
-    preloader.classList.add('is-done');
-    runHeroEntrance();
-    setTimeout(() => preloader.remove(), 900);
-  }
-
   const start = performance.now();
   const duration = 650;
 
   function step(now) {
-    if (finished) return;
-    const progress = Math.min(1, Math.max(0, (now - start) / duration));
+    const progress = Math.min(1, (now - start) / duration);
     const eased = 1 - Math.pow(1 - progress, 3);
     if (countEl) countEl.textContent = String(Math.round(eased * 100));
 
     if (progress < 1) {
       requestAnimationFrame(step);
     } else {
-      finish();
+      preloader.classList.add('is-done');
+      runHeroEntrance();
+      setTimeout(() => preloader.remove(), 900);
     }
   }
   requestAnimationFrame(step);
-  // Backup: browsers pause animation frames in background tabs, so finish on a timer too.
-  setTimeout(finish, 2500);
 }
 
 function runHeroEntrance() {
